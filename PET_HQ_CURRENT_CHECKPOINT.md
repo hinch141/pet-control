@@ -2,6 +2,11 @@
 
 **This file is the living handover record. Update it on `main` after each published release and at the end of each development session. Do not assume a version or task from an old conversation.**
 
+## v2.18.182 release checkpoint — 03/12/2026
+
+- Keep displaying the numeric battery state returned by Home Assistant when it is older than the alert freshness limit. Missing and failed sensor reads have more specific messages.
+- Freshness is still required for automatic alerts. Verify the reading against the Home Assistant sensor after installation. Rollback: `backup/pet-hq-v2.18.181-before-battery-readout`.
+
 ## v2.18.181 release checkpoint — 03/12/2026
 
 - The signed-in standalone Home greeting now uses the verified household member’s first name. Unknown accounts or Home Assistant ingress keep the generic greeting.

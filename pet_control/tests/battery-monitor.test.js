@@ -8,8 +8,8 @@ const http=require('node:http');
 const {createBatteryMonitor,valueOf,track}=require('../battery-monitor');
 const M=60000,D=1440*M;
 test('accepts only valid Home Assistant battery percentages',()=>{
- for(const input of [null,'','unavailable','unknown','-1','101','1e1',' 20','0x10'])assert.equal(valueOf(input),null);
- for(const input of ['0','100','19.8'])assert.equal(valueOf(input),Number(input));
+ for(const input of [null,'','unavailable','unknown','-1','101','1e1','0x10',-1,101,NaN,Infinity])assert.equal(valueOf(input),null);
+ for(const input of ['0','100','19.8',' 20',42])assert.equal(valueOf(input),Number(input));
 });
 test('low and recovery confirmation need sustained readings and new reports',()=>{
  let p=track({}, {value:18,at:100},20,100);
@@ -136,4 +136,58 @@ test('battery HTTP routes: own phone, fixed message, deduplicated reminders, res
  assert.ok(local.points.length);
  await step('unavailable');
  assert.equal((await httpCall('',two)).data.percentage,null);
+});
+
+test('readout distinguishes an older value from a missing sensor without permitting alerts',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pet-hq-battery-readout-'));
+ const file=path.join(dir,'prefs.json');
+ let clock=Date.UTC(2026,11,3,7,45);
+ const stamp=when=>new Date(when).toISOString();
+ const old=clock-4*60*M;
+ let body={state:'18.0',last_changed:stamp(old),last_updated:stamp(old)};
+ let httpStatus=200, sends=0;
+ const email='owner@example.test';
+ const fetcher=async url=>{
+  const rel=url.split('/api/')[1];
+  if(rel==='states/sensor.my_flap_battery_level')return Response.json(body,{status:httpStatus});
+  if(rel==='services')return Response.json([{domain:'notify',services:{mobile_app_test_phone:{}}}]);
+  sends++;return Response.json([]);
+ };
+ const battery=createBatteryMonitor({token:'mock',file,activeEmails:()=>[email],fetcher,now:()=>clock});
+ const server=http.createServer((req,res)=>battery.route(req,res,new URL(req.url,'http://localhost'),email));
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>{server.close();fs.rmSync(dir,{recursive:true,force:true});});
+ const origin='http://127.0.0.1:'+server.address().port+'/pet-hq/battery';
+ const read=async()=>await (await fetch(origin)).json();
+ const first=await read(); // Opening Settings loads the value before the scheduled tick.
+ assert.equal(first.percentage,18);
+ assert.equal(first.reportedAt,old);
+ assert.equal(first.readingStatus,'old');
+ assert.equal(first.low,false);
+ assert.equal((await fetch(origin+'/preferences',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({enabled:true,reminders:true,threshold:20,service:'mobile_app_test_phone'})})).status,200);
+ for(let i=0;i<45;i++){clock+=M;await battery.tick();}
+ assert.equal(sends,0);
+ body={state:43,last_reported:'invalid date',last_updated:stamp(clock)};
+ await battery.tick();
+ const fallback=await read();
+ assert.equal(fallback.percentage,43);
+ assert.equal(fallback.reportedAt,clock);
+ assert.equal(fallback.readingStatus,'fresh');
+ body={state:'48'};
+ await battery.tick();
+ const unknownAge=await read();
+ assert.equal(unknownAge.percentage,48);
+ assert.equal(unknownAge.readingStatus,'unknown_age');
+ body={state:'unavailable'};
+ await battery.tick();
+ const unavailable=await read();
+ assert.equal(unavailable.percentage,null);
+ assert.equal(unavailable.readingStatus,'unavailable');
+ httpStatus=404;
+ await battery.tick();
+ assert.equal((await read()).readingStatus,'not_found');
+ httpStatus=503;
+ await battery.tick();
+ assert.equal((await read()).readingStatus,'ha_error');
 });

@@ -21,7 +21,16 @@
   banner.textContent=info.low?'My Flap battery is low ('+Math.round(info.percentage)+'%).':'';
   reading.textContent=info.percentage===null?'Reading unavailable':Math.round(info.percentage)+'%';
   reading.className=info.percentage===null?'':info.percentage<=info.threshold?'pet-hq-battery-low':info.percentage<=50?'pet-hq-battery-medium':'pet-hq-battery-good';
-  detail.textContent=info.reportedAt?'Last reported '+new Date(info.reportedAt).toLocaleString('en-GB',{dateStyle:'short',timeStyle:'short'}):'No recent reading from Home Assistant.';
+  const reported=info.reportedAt==null?'':'Last reported '+new Date(info.reportedAt).toLocaleString('en-GB',{dateStyle:'short',timeStyle:'short'})+'.';
+  const details={
+   old:reported+' Waiting for a fresh reading before sending alerts.',
+   unknown_age:'Home Assistant did not provide a reading time. Alerts are paused.',
+   not_found:'Home Assistant could not find the My Flap battery sensor.',
+   unavailable:'The battery sensor has no percentage in Home Assistant.',
+   ha_error:'Pet HQ could not read the battery sensor from Home Assistant.',
+   waiting:'Waiting for the first reading from Home Assistant.'
+  };
+  detail.textContent=details[info.readingStatus]||reported||'No recent reading from Home Assistant.';
   el('SignIn').hidden=info.canConfigure;
   form.hidden=!info.canConfigure;
  }

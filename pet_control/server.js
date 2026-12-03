@@ -10,6 +10,7 @@ const token=process.env.SUPERVISOR_TOKEN;
 const {createAccessVerifier}=require('./access-verifier');
 const {createReliabilityDiagnostics}=require('./reliability-diagnostics');
 const reliabilityDiagnostics=createReliabilityDiagnostics();
+const {createBatteryMonitor}=require('./battery-monitor');
  // Optional Home Assistant local-disk share. Never create the mount directory:
  // if the USB is absent, archives must not silently fill internal /share.
  const usbArchiveRoot='/share/Pet_HQ_Logs';
@@ -484,6 +485,11 @@ async function petCurfewTick(){
 setInterval(()=>petCurfewTick().catch(()=>{}),10000);
 setTimeout(()=>petCurfewTick().catch(()=>{}),3500);
 
+const batteryMonitor=createBatteryMonitor({token,activeEmails:()=>family.members.map(member=>member.email)});
+const batteryTick=()=>batteryMonitor.tick().catch(()=>console.warn('Pet HQ battery monitor could not save its state'));
+setTimeout(batteryTick,1500);
+setInterval(batteryTick,60000);
+
 const handleRequest=async(req,res,standaloneRequest=false)=>{
   const peer=(req.socket.remoteAddress||'').replace(/^::ffff:/,'');
   let verifiedEmail=null;
@@ -493,6 +499,10 @@ const handleRequest=async(req,res,standaloneRequest=false)=>{
     catch{res.writeHead(403,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});return res.end(JSON.stringify({error:'Access denied'}));}
   }else if(peer!=='172.30.32.2'){res.writeHead(403,{'Content-Type':'application/json; charset=utf-8'});return res.end(JSON.stringify({error:'Forbidden'}));}
   const url=new URL(req.url,'http://localhost');
+  if(url.pathname==='/pet-hq/battery'||url.pathname.startsWith('/pet-hq/battery/')){
+    return batteryMonitor.route(req,res,url,verifiedEmail&&emailAllowed(verifiedEmail)?verifiedEmail:null);
+  }
+
 
   if(url.pathname==='/live/stream'&&req.method==='GET'){
     res.writeHead(200,{
@@ -1303,8 +1313,16 @@ const handleRequest=async(req,res,standaloneRequest=false)=>{
     }catch(e){res.writeHead(502,{'Content-Type':'application/json; charset=utf-8'});return res.end(JSON.stringify({error:'Unable to read movement history'}));}
   }
   const filename=url.pathname==='/'?'index.html':url.pathname.slice(1);
-  if(!['index.html','manifest.webmanifest','sw.js','live.js','icon.svg','icon-192.png','icon-512.png'].includes(filename)){res.writeHead(404,{'Content-Type':'application/json; charset=utf-8'});return res.end(JSON.stringify({error:'Not found'}));}
+  if(!['index.html','manifest.webmanifest','sw.js','live.js','battery.js','icon.svg','icon-192.png','icon-512.png'].includes(filename)){res.writeHead(404,{'Content-Type':'application/json; charset=utf-8'});return res.end(JSON.stringify({error:'Not found'}));}
   const file=path.join(base,filename);
+  if(filename==='battery.js'){
+    fs.readFile(file,(err,body)=>{
+      if(err){res.writeHead(404);return res.end();}
+      res.writeHead(200,{'Content-Type':types['.js'],'Cache-Control':'no-store'});return res.end(body);
+    });
+    return;
+  }
+
   fs.readFile(file,(err,body)=>{if(err){res.writeHead(404,{'Content-Type':'application/json; charset=utf-8'});return res.end(JSON.stringify({error:'Not found'}));}
     if(filename==='index.html'){
       // Stamp the actual add-on version into each delivered page; never maintain a separate hard-coded app version.

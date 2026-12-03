@@ -2,7 +2,14 @@
 
 **This file is the living handover record. Update it on `main` after each published release and at the end of each development session. Do not assume a version or task from an old conversation.**
 
-## Current source of truth — checked 09/11/2026
+## Latest release checkpoint — 03/12/2026
+
+- **v2.18.180** adds only the My Flap battery monitor and Home Assistant Companion phone alerts. The rollback is **v2.18.179**, branch `backup/pet-hq-v2.18.179-before-battery`.
+- Settings → **My Flap battery monitor**. In standalone Pet HQ each person links their own Companion app phone, saves their preferences and can send a test. Automatic alerts are off until enabled. No notifications are sent as part of release.
+- Home Assistant provides the sensor and retained history. The monitor also keeps its own rolling local readings. Longer views only show data that is available.
+- Confirm delivery and the visible release version on the installed phone after updating the Home Assistant add-on. Do not consider this tested against the live household until the user verifies it.
+
+## Historical source of truth — checked 09/11/2026
 
 - Repository: `hinch141/pet-control`
 - Current release branch: `main`

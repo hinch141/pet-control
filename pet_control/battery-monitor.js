@@ -9,9 +9,10 @@ const reminderDaysFor=p=>validReminderDays(p?.reminderDays)?p.reminderDays:1;
 const SERVICE=/^mobile_app_[a-z0-9_]{1,120}$/;
 const keyFor=email=>createHash('sha256').update(email).digest('hex');
 function valueOf(state){
- if(typeof state!=='string'||!/^\d+(?:\.\d+)?$/.test(state))return null;
+ if(typeof state!=='string'&&typeof state!=='number')return null;
+ if(typeof state==='string'&&!/^\d+(?:\.\d+)?$/.test(state.trim()))return null;
  const n=Number(state);
- return n<=100?n:null;
+ return Number.isFinite(n)&&n>=0&&n<=100?n:null;
 }
 function track(previous,sample,threshold,now){
  const high=sample&&sample.value>=threshold+5;
@@ -39,6 +40,7 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
  for(const id of Object.keys(stored.prefs))stored.prefs[id]=reset(stored.prefs[id]);
  for(const threshold of THRESHOLDS)stored.levels[threshold]=reset(stored.levels[threshold]||{});
  let sample=null,inFlight=null,deviceCache=null,dirty=false,lastPoll=null;
+ let displayReading=null,readingStatus=token?'waiting':'ha_error';
  const historyCache=new Map(),testAt=new Map();
  const store=()=>{
   fs.writeFileSync(file+'.tmp',JSON.stringify(stored),{mode:0o600});
@@ -51,7 +53,7 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
   if(body)headers['Content-Type']='application/json';
   const response=await fetcher('http://supervisor/core/api/'+path,{headers,signal:AbortSignal.timeout(timeout),
    ...(body?{method:'POST',body:JSON.stringify(body)}:{})});
-  if(!response.ok)throw Error('Home Assistant request failed');
+  if(!response.ok)throw Object.assign(Error('Home Assistant request failed'),{status:response.status});
   return response.json();
  };
  const phoneList=async()=>{
@@ -69,9 +71,18 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
    lastPoll=clock;
    try{
     const s=await ha('states/'+ENTITY);
-    const value=valueOf(s.state),at=Date.parse(s.last_reported||s.last_updated||s.last_changed);
-    sample=value!==null&&Number.isFinite(at)&&at<=clock+MINUTE&&clock-at<=MAX_AGE?{value,at}:null;
-   }catch{sample=null;}
+    const value=valueOf(s.state);
+    const timestamps=[s.last_reported,s.last_updated,s.last_changed].map(t=>Date.parse(t))
+     .filter(t=>Number.isFinite(t)&&t<=clock+MINUTE);
+    const at=timestamps.length?Math.max(...timestamps):null;
+    displayReading=value!==null?{value,at}:null;
+    // The reported percentage remains useful to display even when its age
+    // makes it unsafe to use for a new alert.
+    readingStatus=value===null?'unavailable':at===null?'unknown_age':clock-at>MAX_AGE?'old':'fresh';
+    sample=readingStatus==='fresh'?displayReading:null;
+   }catch(error){
+    sample=null;displayReading=null;readingStatus=error.status===404?'not_found':'ha_error';
+   }
    if(sample){
     const last=stored.points.at(-1);
     if(!last||sample.value!==last.value||clock-last.at>=60*MINUTE){
@@ -112,7 +123,8 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
  function status(email){
   const p=email?stored.prefs[keyFor(email)]:null, threshold=p?.threshold||20;
   const available=sample&&now()-sample.at<=MAX_AGE;
-  return {percentage:available?sample.value:null,reportedAt:available?sample.at:null,threshold,
+  return {percentage:displayReading?.value??null,reportedAt:displayReading?.at??null,
+   readingStatus:readingStatus==='fresh'&&!available?'old':readingStatus,threshold,
    low:Boolean(available&&sample.value<=threshold&&stored.levels[threshold].active),canConfigure:Boolean(email&&token),
    enabled:Boolean(p?.enabled),reminders:p?.reminders!==false,reminderDays:reminderDaysFor(p),service:p?.service||''};
  }
@@ -149,7 +161,12 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
    return res.end(JSON.stringify(data));
   };
   try{
-   if(req.method==='GET'&&url.pathname==='/pet-hq/battery')return reply(200,status(email));
+   if(req.method==='GET'&&url.pathname==='/pet-hq/battery'){
+    if(lastPoll===null||inFlight&&!displayReading&&readingStatus==='waiting'){
+     await tick().catch(()=>{});
+    }
+    return reply(200,status(email));
+   }
    if(req.method==='GET'&&url.pathname==='/pet-hq/battery/history'){
     const days=Number(url.searchParams.get('days'));
     if(![7,28,90].includes(days))return reply(400,{error:'Choose 7, 28 or 90 days.'});

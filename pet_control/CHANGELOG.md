@@ -1,3 +1,8 @@
+## v2.18.182 — Show the Home Assistant battery reading
+- Show the last battery percentage Home Assistant returned even if the reading is old or has no timestamp. Label it clearly and keep alerts paused until a fresh reading qualifies.
+- Distinguish a missing sensor, an unavailable reading and a connection error. Load the first reading when the app opens instead of waiting for the next background check.
+- No changes to greetings, curfews, the reminder interval or flap controls.
+
 ## v2.18.181 — Personal greetings and battery reminder intervals
 - The Home greeting in standalone Pet HQ uses the signed-in household member’s first name and UK time of day.
 - Choose how many days to wait between low-battery reminders, from daily to weekly. Existing choices migrate to the same daily interval. This does not delay the first low-battery alert.

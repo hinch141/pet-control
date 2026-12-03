@@ -64,7 +64,7 @@
   }
   svg.replaceChildren();
   const real=data.points.filter(p=>p.value!==null);
-  svg.hidden=real.length===0;
+  svg.toggleAttribute('hidden',real.length===0);
   if(!real.length){caption.textContent='No battery readings are available for this period.';return;}
   const x=at=>36+(at-data.from)*292/(data.until-data.from), y=value=>116-value;
   for(const val of [0,50,100]){
@@ -87,7 +87,7 @@
  }
  async function loadHistory(){
   const sequence=++historyRequest;
-  el('Graph').hidden=true;
+  el('Graph').setAttribute('hidden','');
   el('HistoryStatus').textContent='Loading battery history…';
   try{
    const data=await request('/history?days='+el('Days').value);

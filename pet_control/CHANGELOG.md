@@ -1,3 +1,8 @@
+## v2.18.181 — Personal greetings and battery reminder intervals
+- The Home greeting in standalone Pet HQ uses the signed-in household member’s first name and UK time of day.
+- Choose how many days to wait between low-battery reminders, from daily to weekly. Existing choices migrate to the same daily interval. This does not delay the first low-battery alert.
+- No changes to flap controls, curfews or cat tracking.
+
 ## v2.18.180 — My Flap battery notifications
 - Add a collapsible battery monitor with current reading and 7-, 28- and 90-day history where readings exist.
 - Add opt-in phone notifications through Home Assistant, using each signed-in account’s own linked phone. The default warning threshold is 20%.

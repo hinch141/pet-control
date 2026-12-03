@@ -2,7 +2,13 @@
 
 **This file is the living handover record. Update it on `main` after each published release and at the end of each development session. Do not assume a version or task from an old conversation.**
 
-## Latest release checkpoint — 03/12/2026
+## v2.18.181 release checkpoint — 03/12/2026
+
+- The signed-in standalone Home greeting now uses the verified household member’s first name. Unknown accounts or Home Assistant ingress keep the generic greeting.
+- **Settings → My Flap battery monitor → Reminder interval** offers 1–7 days. Each person’s choice applies only to repeated reminders; the initial alert and existing sensor rules are unchanged.
+- The v2.18.180 rollback is preserved on `backup/pet-hq-v2.18.180-before-greetings-reminders`. No changes to operating controls or curfews. Live on-device verification follows the Home Assistant update.
+
+## v2.18.180 release checkpoint — 03/12/2026
 
 - **v2.18.180** adds only the My Flap battery monitor and Home Assistant Companion phone alerts. The rollback is **v2.18.179**, branch `backup/pet-hq-v2.18.179-before-battery`.
 - Settings → **My Flap battery monitor**. In standalone Pet HQ each person links their own Companion app phone, saves their preferences and can send a test. Automatic alerts are off until enabled. No notifications are sent as part of release.

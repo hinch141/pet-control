@@ -4,6 +4,8 @@
  const panel=el('Panel'), form=el('Form'), banner=el('Warning');
  if(!panel||!form||!banner)return;
  const field=id=>form.elements.namedItem(id);
+ const interval=field('reminderDays');
+ const syncReminderControl=()=>{if(interval)interval.disabled=!field('reminders').checked;};
  const feedback=el('Feedback');
  let info=null, opened=false, historyRequest=0,refreshing=false, busy=false;
  const request=async(path,options={})=>{
@@ -47,6 +49,8 @@
    select.value=current.service;
    field('enabled').checked=current.enabled;
    field('reminders').checked=current.reminders;
+   if(interval)interval.value=String(current.reminderDays??1);
+   syncReminderControl();
    field('threshold').value=String(current.threshold);
    el('Test').disabled=!current.service;
    feedback.textContent=data.devices.length?'':'No Companion app phones are registered in Home Assistant.';
@@ -99,6 +103,7 @@
   opened=true;void loadForm();void loadHistory();
  });
  el('Days').addEventListener('change',loadHistory);
+ field('reminders').addEventListener('change',syncReminderControl);
  form.addEventListener('submit',async event=>{
   event.preventDefault();
   if(busy)return;
@@ -107,7 +112,7 @@
   busy=true;el('Save').disabled=true;el('Test').disabled=true;feedback.textContent='Saving…';
   try{
    info=await post('/preferences',{enabled:field('enabled').checked,reminders:field('reminders').checked,
-    threshold:Number(field('threshold').value),service});
+    ...(interval?{reminderDays:Number(interval.value)}:{}),threshold:Number(field('threshold').value),service});
    show(info);feedback.textContent='Battery preferences saved.';
   }catch(e){feedback.textContent=e.message;}
   finally{busy=false;el('Save').disabled=false;el('Test').disabled=!info?.service;}

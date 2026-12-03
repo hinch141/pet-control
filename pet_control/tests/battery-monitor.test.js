@@ -39,7 +39,7 @@ test('battery HTTP routes: own phone, fixed message, deduplicated reminders, res
   if(rel==='services')return Response.json([{domain:'notify',services:{mobile_app_phone_one:{},mobile_app_phone_two:{},persistent_notification:{}}}]);
   if(rel.startsWith('history/period/')){
    assert.match(url,/filter_entity_id=sensor.my_flap_battery_level/);
-   return recorder?Response.json([[{state:'24',last_changed:new Date(clock-3*D).toISOString()}]]):Response.json({}, {status:503});
+   return recorder?Response.json([[{state:'24',last_changed:new Date(clock-6.9*D).toISOString()}]]):Response.json({}, {status:503});
   }
   assert.match(rel,/^services\/notify\/mobile_app_phone_(one|two)$/);
   notifications.push({rel,body:JSON.parse(options.body)});
@@ -60,16 +60,22 @@ test('battery HTTP routes: own phone, fixed message, deduplicated reminders, res
  };
  const prefs=(service,enabled=true)=>({service,enabled,threshold:20,reminders:true});
  const one=members[0],two=members[1];
+ const alertsTo=phone=>notifications.filter(n=>n.rel.endsWith('phone_'+phone)&&n.body.title.includes('battery low'));
  const step=async(newValue,minutes=1,fresh=true)=>{
   clock+=minutes*M;value=newValue;if(fresh)report=clock;await battery.tick();
  };
  assert.equal((await httpCall('/preferences',null,prefs('mobile_app_phone_one'))).code,403);
  assert.equal((await httpCall('/preferences',one,prefs('persistent_notification'))).code,400);
  assert.deepEqual((await httpCall('/devices',one)).data.devices,['mobile_app_phone_one','mobile_app_phone_two']);
- assert.equal((await httpCall('/preferences',one,prefs('mobile_app_phone_one'))).code,200);
+ assert.equal((await httpCall('/preferences',one,prefs('mobile_app_phone_one'))).data.reminderDays,1);
  assert.equal((await httpCall('/preferences',two,prefs('mobile_app_phone_one'))).code,409);
  assert.equal((await httpCall('/test',two,{service:'mobile_app_phone_one'})).code,400);
  assert.equal((await httpCall('/preferences',two,prefs('mobile_app_phone_two',false))).code,200);
+ for(const reminderDays of [0,8,2.5,'3',null]){
+  assert.equal((await httpCall('/preferences',two,{...prefs('mobile_app_phone_two'),reminderDays})).code,400);
+ }
+ assert.equal((await httpCall('/preferences',two,{...prefs('mobile_app_phone_two'),reminderDays:3})).data.reminderDays,3);
+ assert.equal((await httpCall('/preferences',two,prefs('mobile_app_phone_two'))).data.reminderDays,3);
  assert.equal((await httpCall('/test',one,{service:'mobile_app_phone_two',message:'user data ignored'})).code,200);
  assert.equal((await httpCall('/test',one,{})).code,429);
  assert.equal(notifications.length,1);
@@ -82,21 +88,44 @@ test('battery HTTP routes: own phone, fixed message, deduplicated reminders, res
  await step('50');
  await step('19',35); // monitoring outage cannot count towards confirmation
  for(let i=0;i<30;i++)await step('18');
- assert.equal(notifications.length,2);
+ assert.equal(alertsTo('one').length,1);
+ assert.equal(alertsTo('two').length,1); // cadence does not delay the first warning
  assert.equal((await httpCall('',one)).data.low,true);
- assert.match(notifications[1].body.message,/18%/);
+ assert.match(alertsTo('one')[0].body.message,/18%/);
+ // Emulate a v2.18.180 settings file for the daily user without dropping lastSent.
+ const disk=JSON.parse(fs.readFileSync(file,'utf8'));
+ const legacy=Object.values(disk.prefs).find(p=>p.service==='mobile_app_phone_one');
+ delete legacy.reminderDays;
+ fs.writeFileSync(file,JSON.stringify(disk));
  battery=build();
+ assert.equal((await httpCall('',one)).data.reminderDays,1);
+ assert.equal((await httpCall('',two)).data.reminderDays,3);
  await step('17');
- assert.equal(notifications.length,2);
- for(let i=0;i<24*60;i+=3)await step('17',3);
- assert.equal(notifications.length,3);
- assert.ok(notifications.every(n=>n.rel.endsWith('phone_one')));
+ assert.equal(alertsTo('one').length,1);
+ assert.equal(alertsTo('two').length,1);
+ await step('17',24*60-2);
+ assert.equal(alertsTo('one').length,1);
+ await step('17');
+ assert.equal(alertsTo('one').length,2);
+ assert.equal(alertsTo('two').length,1);
+ await step('17',2*24*60-1);
+ assert.equal(alertsTo('two').length,1);
+ await step('17');
+ assert.equal(alertsTo('two').length,2);
+ // Turning reminders off retains their spacing and suppresses the repeat.
+ const off=await httpCall('/preferences',two,{...prefs('mobile_app_phone_two'),reminders:false});
+ assert.equal(off.data.reminderDays,3);
+ assert.equal(off.data.reminders,false);
+ await step('17',3*24*60);
+ assert.equal(alertsTo('two').length,2);
  for(let i=0;i<31;i++)await step('71');
  assert.equal((await httpCall('',one)).data.low,false);
  await step('19');
  members=[two]; // removed family account must never receive further alerts
+ const afterRecovery=alertsTo('one').length;
  for(let i=0;i<30;i++)await step('19');
- assert.equal(notifications.length,3);
+ assert.equal(alertsTo('one').length,afterRecovery);
+ assert.equal(alertsTo('two').length,3); // reminders off still permits a new first warning after recovery
  assert.equal((await httpCall('/test',one,{})).code,403);
  assert.equal((await httpCall('/history?days=30',two)).code,400);
  const h=(await httpCall('/history?days=7',two)).data;

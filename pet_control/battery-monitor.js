@@ -4,6 +4,8 @@ const {createHash}=require('node:crypto');
 const ENTITY='sensor.my_flap_battery_level';
 const MINUTE=60000, DAY=1440*MINUTE, HOLD=30*MINUTE, MAX_AGE=120*MINUTE;
 const THRESHOLDS=[10,15,20,25,30];
+const validReminderDays=n=>Number.isInteger(n)&&n>=1&&n<=7;
+const reminderDaysFor=p=>validReminderDays(p?.reminderDays)?p.reminderDays:1;
 const SERVICE=/^mobile_app_[a-z0-9_]{1,120}$/;
 const keyFor=email=>createHash('sha256').update(email).digest('hex');
 function valueOf(state){
@@ -90,7 +92,7 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
     stored.prefs[id]=next;
     if(next.active!==p.active)dirty=true;
     if(!p.enabled||!sample||sample.value>p.threshold||!next.active||clock<(next.retryAt||0)||
-      (next.lastSent!=null&&(!p.reminders||clock-next.lastSent<DAY))||!SERVICE.test(p.service))continue;
+      (next.lastSent!=null&&(!p.reminders||clock-next.lastSent<reminderDaysFor(p)*DAY))||!SERVICE.test(p.service))continue;
     // Recheck membership and settings after waiting for any earlier delivery.
     if(!activeEmails().some(email=>keyFor(email)===id)||stored.prefs[id]!==next)continue;
     try{
@@ -112,7 +114,7 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
   const available=sample&&now()-sample.at<=MAX_AGE;
   return {percentage:available?sample.value:null,reportedAt:available?sample.at:null,threshold,
    low:Boolean(available&&sample.value<=threshold&&stored.levels[threshold].active),canConfigure:Boolean(email&&token),
-   enabled:Boolean(p?.enabled),reminders:p?.reminders!==false,service:p?.service||''};
+   enabled:Boolean(p?.enabled),reminders:p?.reminders!==false,reminderDays:reminderDaysFor(p),service:p?.service||''};
  }
  async function history(days){
   const until=now(),from=until-days*DAY;
@@ -167,13 +169,16 @@ function createBatteryMonitor({token,activeEmails,file='/data/pet-hq-battery.jso
     if(typeof enabled!=='boolean'||typeof reminders!=='boolean'||!THRESHOLDS.includes(threshold)||
       typeof service!=='string'||(enabled&&!service)||(service&&!SERVICE.test(service)))
      return reply(400,{error:'Choose a registered phone and a valid warning threshold.'});
+    const requestedDays=data.reminderDays;
+    if(requestedDays!==undefined&&!validReminderDays(requestedDays))
+     return reply(400,{error:'Choose between 1 and 7 days between battery reminders.'});
     if(service&&!(await phoneList()).includes(service))return reply(400,{error:'That phone is no longer registered with Home Assistant.'});
     if(!activeEmails().includes(email))return reply(403,{error:'Access denied.'});
     if(service&&Object.entries(stored.prefs).some(([other,p])=>other!==id&&p.service===service&&activeEmails().some(e=>keyFor(e)===other)))
      return reply(409,{error:'That phone is already linked to another Pet HQ account.'});
     const previous=stored.prefs[id];
     const state=previous?.threshold===threshold?previous:{};
-    stored.prefs[id]={...state,enabled,reminders,threshold,service};
+    stored.prefs[id]={...state,enabled,reminders,reminderDays:requestedDays??reminderDaysFor(previous),threshold,service};
     try{store();}catch(e){if(previous)stored.prefs[id]=previous;else delete stored.prefs[id];throw e;}
     return reply(200,status(email));
    }

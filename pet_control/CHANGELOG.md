@@ -1,3 +1,9 @@
+## v2.18.180 — My Flap battery notifications
+- Add a collapsible battery monitor with current reading and 7-, 28- and 90-day history where readings exist.
+- Add opt-in phone notifications through Home Assistant, using each signed-in account’s own linked phone. The default warning threshold is 20%.
+- Wait for a sustained low reading and a fresh sensor report; optionally repeat every 24 hours until sustained recovery. Alerts run while Pet HQ is closed.
+- Add a test notification button and a Home warning that appears only when low. No changes to flap controls, curfews or cat tracking.
+
 ## v2.18.179 — Theme-matched profile status and update notices
 - Change individual pet profile In badge from green to the light/dark aqua-teal palette; Out remains visually distinct.
 - Match the installed-update confirmation and new-update prompt to Holiday Companion-inspired light and dark palettes, including their dismiss/update buttons.
